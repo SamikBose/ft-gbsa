@@ -1,5 +1,7 @@
 # OBC2 and ACE: equations and parameters
 
+This entire physics is probably better represented in slides. Ask for them if you can not comprehend some of the equations here.
+
 Differentiable OBC2/ACE aqueous-reference correction for Flexible Topology.
 
 Purpose and interpretation
