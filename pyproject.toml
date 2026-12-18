@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ft-gbsa-reference"
+version = "0.6.0"
+authors = [
+    { name = "Samik Bose", email = "bosesami@msu.edu" },
+    { name = "Alex Dickson", email = "alexrd@msu.edu" },
+]
+readme = "README.md"
+description = "Differentiable ghost-only aqueous GBSA reference for FlexibleTopology"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+
+[project.scripts]
+ft-solv = "ft_gbsa.launch:main"
+
+[project.optional-dependencies]
+analysis = ["mdtraj", "h5py"]
+integration = ["openmm>=8.0"]
+python-model = ["torch"]
+test = ["pytest", "openmm>=8.0", "torch", "mdtraj", "h5py"]
+
+[tool.setuptools.package-data]
+ft_gbsa = ["native/*.cpp", "native/*.ts", "native/CMakeLists.txt"]
+
+[tool.setuptools.packages.find]
+include = ["ft_gbsa*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

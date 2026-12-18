@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+build*/
+dist/
+.venv/
+*.pt
+*.npz
+*.csv
+gbsa_reference_metadata.json
+gbsa_validation_stage*/
+outputs/
+*.dcd
+*.h5
+!tests/fixtures/*.csv
+!examples/expected/*.csv

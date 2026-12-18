@@ -1,0 +1,113 @@
+--- anchor_before.py
++++ anchor_after.py
+@@ -1,3 +1,4 @@
++# FT-GBSA: optional correction. The original five driver arguments still work.
+ # 4ONM/Ubc13 Cys87 noncovalent FlexibleTopology setup.
+ # Derived from Alex Dickson's flex_top_attrdiff.py supplied by the user.
+ # Phase 1 only: Cys87-SG is a spatial anchor; CYS-HG1 remains present; no C-S bond/topology change.
+@@ -13,6 +14,10 @@
+ import shutil
+ 
+ import mlforce
++
++# FT-GBSA 1: import the installed package.
++from ft_gbsa.integration import (add_gbsa_reference_force, append_gbsa_reporter,
++                                  remove_force_by_name)
+ import openmm as omm
+ import openmm.app as omma
+ import openmm.unit as unit
+@@ -246,7 +251,7 @@
+     print(sys.argv,file=f)
+ 
+ for fname in cfg_files:
+-    shutil.copy2(fname, osp.join(OUTPUTS_PATH,fname))
++    shutil.copy2(fname, osp.join(OUTPUTS_PATH,osp.basename(fname)))
+ 
+ if __name__ == '__main__':
+ 
+@@ -391,6 +396,8 @@
+             raise ValueError("Unknown mlforce type!")
+ 
+ 
++        # FT-GBSA 2: identify LEVI separately from the correction.
++        e2e_mlforce.setName("FT_LEVI")
+         e2e_mlforce.setForceGroup(mlforce_group)
+         e2e_mlforce_idx = system.addForce(e2e_mlforce)
+ 
+@@ -513,6 +520,20 @@
+                                 group_num=ghostghost_nb_group,
+                                 initial_attr=init_attr)
+ 
++    # FT-GBSA 3: attach once, before the first OpenMM Context.
++    # A separate scalar term, independent of LEVI/nbforce heating schedules.
++    # The force survives every stage's Simulation/Context rebuild.
++    gbsa_reference = add_gbsa_reference_force(
++        system=system, ghost_indices=ghost_particle_idxs, initial_attr=init_attr,
++        config=config, output_dir=OUTPUTS_PATH, barostat_type=BAROSTAT_TYPE,
++        lambda_bounds=TMP_BOUNDS['lambda'], signal_force_weights=sf_weights,
++        sigma_min_nm=min(TMP_BOUNDS['sigma'][0]))
++
++    if os.environ.get("FT_GBSA_VALIDATE", "0") == "1":
++        validation_stage = int(os.environ.get("FT_GBSA_VALIDATE_STAGE", "0"))
++        if gbsa_reference is None or not 0 <= validation_stage < len(TEMPERATURES):
++            raise ValueError("Validation requires enabled GBSA and a valid stage index")
++
+     platform = omm.Platform.getPlatformByName('CUDA')
+     prop = dict(CudaPrecision='single')
+ 
+@@ -573,6 +594,7 @@
+ 
+                 positions = simulation.context.getState(getPositions=True,enforcePeriodicBox=True).getPositions()
+                 prot_restr_force = build_protein_restraint_force(positions,prot_idxs,bb_idxs,box_sizes)
++                prot_restr_force.setName("FT_initial_protein_restraint")
+                 prot_restr_force_idx = system.addForce(prot_restr_force)
+         elif tmp_idx == 1:  # add barostat
+             if BAROSTAT_TYPE != 'none':
+@@ -582,10 +604,10 @@
+             if BAROSTAT_TYPE != 'none':
+                 system.getForce(barostat_idx).setDefaultTemperature(temp)
+ 
+-        if e2e_mlforce_idx is not None:
++        # FT-GBSA 4: replace only LEVI during schedule changes.
++        if remove_force_by_name(system, "FT_LEVI"):
+             print("Removing old mlforce..")
+-            # re-add e2e_mlforce with updated switching parameter
+-            system.removeForce(e2e_mlforce_idx)
++            # Find by name: earlier removals can shift stored force indices.
+ 
+         e2e_mlforce_idx = None
+         if MAX_FORCE_SCALE*MLFORCE_SCALE[tmp_idx] != 0:
+@@ -627,6 +649,7 @@
+                 raise ValueError("Unknown mlforce type!")
+ 
+             print("Adding new mlforce to system..")
++            e2e_mlforce.setName("FT_LEVI")
+             e2e_mlforce.setForceGroup(mlforce_group)
+             e2e_mlforce_idx = system.addForce(e2e_mlforce)
+         else:
+@@ -666,6 +689,17 @@
+                                                            potentialEnergy=True,
+                                                            temperature=True))
+     
++        # FT-GBSA 5: report the correction and optionally validate this stage.
++        append_gbsa_reporter(
++            simulation, gbsa_reference,
++            osp.join(OUTPUTS_PATH, f'gbsa_reference{tmp_idx}.csv'),
++            REPORT_STEPS[tmp_idx])
++
++        # Opt-in numerical check: ten real MD steps at the selected stage, then exit.
++        if os.environ.get("FT_GBSA_VALIDATE", "0") == "1":
++            from ft_gbsa.validation import run_validation_if_requested
++            run_validation_if_requested(simulation, gbsa_reference, OUTPUTS_PATH, tmp_idx)
++
+         print("Running dynamics..")
+         start_step = simulation.currentStep
+         simulation.step(NUM_STEPS[tmp_idx])
+@@ -676,6 +710,6 @@
+         latest_par = getParameters(simulation, n_ghosts, get_assignment=False)
+ 
+         if tmp_idx == 0 and first_step_prot_restr:
+-            system.removeForce(prot_restr_force_idx)
++            remove_force_by_name(system, "FT_initial_protein_restraint", required=True)
+ 
+     mark_complete(OUTPUTS_PATH, NUM_STEPS, observed_steps)

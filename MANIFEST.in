@@ -1,0 +1,5 @@
+include smoke_test_hpc_plugin.py
+recursive-include examples *.py *.cfg *.html *.patch
+recursive-include tests *.py
+include CHANGELOG.md
+recursive-include docs *.md *.docx

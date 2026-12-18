@@ -1,0 +1,48 @@
+# FT-GBSA 0.6.0
+
+Flexible Topology evolves a candidate inside a binding pocket by moving ghosts and changing their attributes. This extension adds an independent aqueous reference alongside LEVI/COMPRESS: **Vcorr = −α (Gpolar + GACE)**. At a given α, more favorable estimated hydration raises the candidate’s design energy relative to a less favorably hydrated candidate. Vcorr itself can have either sign. It is not an experimental binding free energy, a water-contact counter, or a pocket restraint.
+
+**Before production on a new installation:** run the compiled-plugin smoke test on your GPU, then the ten-step numerical check on the intended protein and configuration. The CPU suite cannot certify your cluster's plugin or GPU. Keep the generated metadata, PASS.json and comparison.csv. For what was tested in this distribution, see [release verification](docs/release_checks.md).
+
+**Supported:** fixed, axis-aligned orthorhombic box, NVT, ghost λ=1, contiguous terminal ghost indices. The O(N²) aqueous reference sees only ghosts. Fixed-carbon mode gives zero direct GBSA sigma derivative; both modes give zero direct LJ epsilon derivative. The rest of FT still acts on those attributes. There is no general crossover value of total absolute charge or guaranteed reduction in each ghost’s charge. Alpha and radius choices require system-specific evaluation.
+
+## Markov quick start
+
+From a fresh extraction, inside your established FT environment with compatible OpenMM, mlforce_ft, continuity force, LibTorch and CHARMM-GUI inputs:
+
+```bash
+conda activate mlf_ft_cov
+python -m pip install --no-deps -e .
+ft-solv build /home/alexrd/libtorch2.4 --out build-libtorch
+python examples/minimal.py
+export LD_LIBRARY_PATH="$CONDA_PREFIX/lib:$CONDA_PREFIX/lib/plugins:/home/alexrd/locallib/lib64:/home/alexrd/libtorch2.4/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+python smoke_test_hpc_plugin.py --platform CUDA --precision single --backend libtorch --carbon \
+  --libtorch-executable "$PWD/build-libtorch/ft_gbsa_libtorch"
+# Review the paths to CHARMM-GUI inputs, LEVI, native helper and output tags first.
+ft-solv plan examples/4onm/on.cfg --validate
+ft-solv submit examples/4onm/on.cfg --validate
+# After a fresh PASS.json with frames=10, submit the two separate production arms:
+ft-solv submit examples/4onm/off.cfg
+ft-solv submit examples/4onm/on.cfg
+```
+
+The default examples use 25 ghosts. Six multi-checkpoint configs cover 5/10 ghosts and alpha off, 0.7 or 1.0. Use fresh output tags; do not overwrite an interrupted run. All existing production/reporting CSV conventions are preserved. OFF keeps LEVI active; NoCompress is a separate control.
+
+## Guide to the source
+
+- [Alex: B2AR and 4ONM driver/config changes](docs/driver_and_config_changes.md) and [Python code guide](docs/python_code_guide.md)
+- [Installation, config-based runs and validation](docs/how_to_run_gbsa_on_and_off.md); [new CHARMM-GUI pocket](docs/new_setup_from_charmmgui.md)
+- [Physics and parameter provenance](docs/physics.md); [plugin ABI, units and derivative weights](docs/plugin_contract.md)
+- [Offline ON/OFF trajectory decomposition](docs/offline.md); [configuration reference](docs/config_reference.md); [porting hooks](docs/porting.md)
+- [Same-system reference diff for reading](examples/4onm/driver.patch), [release changes](CHANGELOG.md)
+
+```mermaid
+flowchart TD
+  D["FT driver"] --> S["OpenMM System"]
+  S --> L["LEVI: staged scale, example group 30"]
+  S --> G["GBSA model and zero-energy registry: example group 31"]
+  L --> I["FT integrator"]
+  G -->|"Position forces and weighted attribute partials"| I
+```
+
+TorchScript here serializes analytical equations, not learned weights. The full release includes editable Word copies in docs/word. Protein inputs and LEVI checkpoints are external.
