@@ -118,13 +118,84 @@ ft-solv plan examples/4onm/off.cfg --solv examples/4onm/solvation.cfg
 
 The overlay may contain only [gbsa_reference]. It does **not** change the run tag: assign a distinct tag before running an overlay. A LEVI checkpoint must support your chosen ghost count. --replica uses zero-based indexing; --validate defaults to replica 0 and [run] validation_stage (normally 0). The complete CLI has four subcommands: build, plan, run, submit. There is no separate ft-solv status or analyze command in v0.6.0.
 
-## Separate question: can Alex switch off COMPRESS?
+## Running with and without COMPRESS and GBSA
 
-For the supplied **anchor_after.py, attrdiff** path the initial and rebuilt LEVI forces are added only when run.force_scale × forces.mlforce_scale[stage] is nonzero. In a separate config/tag, setting **[run] force_scale = 0.0** skips LEVI throughout; keep a readable model_path because v0.6.0's launcher still checks for that file. [gbsa_reference] enabled independently controls GBSA. Never disable the shared mlforce_ft plugin in a GBSA-on run. This makes a four-condition experiment possible: neither, LEVI only, GBSA only, both. The NoCompress arms are proposed controls; check one short run per arm (and the ten-step GBSA test where enabled) before assuming results from the LEVI-on runs transfer.
+In the supplied 4ONM `anchor_after.py` driver with `mlforce_type = attrdiff`, we control COMPRESS and GBSA independently. We set `[run] force_scale = 0.0` to switch off COMPRESS and `[gbsa_reference] enabled = no` to switch off GBSA. Neither change disables the Cys87 anchor or the ordinary FT nonbonded interactions.
+
+| Condition | `[run] force_scale` | `[gbsa_reference] enabled` | `[gbsa_reference] alpha` |
+|---|---:|---|---|
+| Neither COMPRESS nor GBSA | `0.0` | `no` | Ignored |
+| COMPRESS only (NoGBSA) | `1.0` | `no` | Ignored |
+| GBSA only (NoCompress) | `0.0` | `yes` | `0.7` |
+| Both COMPRESS and GBSA | `1.0` | `yes` | `0.7` |
+
+The driver multiplies `[run] force_scale` by `[forces] mlforce_scale` at each stage. Setting `force_scale = 1.0` preserves the existing COMPRESS schedule; setting it to `0.0` skips adding the COMPRESS force before minimization and at every stage rebuild. We leave both `mlforce_scale` and `nbforce_scale` unchanged. Here we use α = 0.7; for another comparison, we use the same α in both GBSA-on conditions.
+
+### Example: five ghosts, COMPRESS off, GBSA on
+
+From the repository root, we copy the existing five-ghost config. Keeping the copy in the same directory preserves its relative paths.
+
+```bash
+cp examples/4onm/multi_n05_a070.cfg \
+   examples/4onm/multi_n05_nocompress_a070.cfg
+```
+
+In `multi_n05_nocompress_a070.cfg`, we change only these two entries in the **existing `[run]` section**:
+
+```ini
+tag = multi_n05_nocompress_a070
+force_scale = 0.0
+```
+
+We leave `enabled = yes` and `alpha = 0.7` in `[gbsa_reference]`. We also keep the existing `model_path`: the v0.6.0 launcher checks that the checkpoint file exists even though the driver skips COMPRESS. The `mlforce_ft` plugin must remain installed because GBSA uses it to apply its own forces.
+
+We preview the config and submit the ten-step GBSA validation:
+
+```bash
+CFG=examples/4onm/multi_n05_nocompress_a070.cfg
+ft-solv plan "$CFG" --validate
+ft-solv submit "$CFG" --validate
+```
+
+We check three things before submitting production:
+
+1. **Plan:** We expect `GBSA ON` and the LEVI checkpoint listed with `(scale 0.0)`. Seeing the checkpoint path is normal. `Validation: True` means we selected validation mode; it is not a test result.
+2. **Slurm log:** At the stage rebuild, `Skipping mlforce add (zero force scale)` confirms that the driver skipped COMPRESS.
+3. **Validation result:** After the job finishes, we open `gbsa_validation_stage0/PASS.json` inside the validation replica directory printed by the launcher. A fresh file with `"passed": true` and `"frames": 10` confirms that the GBSA numerical checks passed on ten MD states. It does not establish long-run stability.
+
+After validation passes, we submit production without `--validate`:
+
+```bash
+ft-solv submit "$CFG"
+```
+
+### Companion control: five ghosts, COMPRESS off, GBSA off
+
+We copy the GBSA-only config so the ghost count, anchor, stage schedule, and other simulation settings stay the same:
+
+```bash
+cp examples/4onm/multi_n05_nocompress_a070.cfg \
+   examples/4onm/multi_n05_nocompress_nogbsa.cfg
+```
+
+In the new copy, we change `[run] tag` to `multi_n05_nocompress_nogbsa` and `[gbsa_reference] enabled` to `no`. We keep `[run] force_scale = 0.0`. The stored `alpha` is ignored when GBSA is disabled.
+
+```bash
+CFG=examples/4onm/multi_n05_nocompress_nogbsa.cfg
+ft-solv plan "$CFG"
+ft-solv submit "$CFG"
+```
+
+For this control, the plan should show `GBSA OFF` and LEVI `(scale 0.0)`. We omit `--validate` because there is no GBSA force to test.
+
+For analysis, **both vs. GBSA only** measures the effect of COMPRESS at fixed α. **GBSA only vs. neither** tests whether the solvation correction reduces charge separation without COMPRESS. **Both vs. COMPRESS only** tests the same solvation effect with COMPRESS active.
+
 
 ## v0.6.0 completion and release checks
 
-STARTED marks an attempted run; it does not establish success. A normal production driver writes COMPLETE.json after the last stage returns and all observed step increments match the schedule. Validation writes a separate PASS.json, never a production completion marker. An interrupted job or an older directory must be inspected and preserved; retry under a fresh tag, not on top of its files. A v0.5.0 run without COMPLETE.json is not necessarily incomplete. For new runs confirm both the marker and final DCD/H5 counts. Read worst_errors in PASS.json for the largest absolute and scaled discrepancies and the associated frame and MD step. Stage 0 is a startup check. For a validation job at the start of the production stage set [run] validation_stage = 5 and use a fresh tag; it will first run all preceding stages. This is not a test of late production frames. For archived frames use the offline procedure.
+STARTED marks an attempted run; it does not establish success. 
+A normal production driver writes COMPLETE.json after the last stage returns and all observed step increments match the schedule. 
+Validation writes a separate PASS.json, never a production completion marker. An interrupted job or an older directory must be inspected and preserved; retry under a fresh tag, not on top of its files. A v0.5.0 run without COMPLETE.json is not necessarily incomplete. For new runs confirm both the marker and final DCD/H5 counts. Read worst_errors in PASS.json for the largest absolute and scaled discrepancies and the associated frame and MD step. Stage 0 is a startup check. For a validation job at the start of the production stage set [run] validation_stage = 5 and use a fresh tag; it will first run all preceding stages. This is not a test of late production frames. For archived frames use the offline procedure.
 
 ## Postprocess the completed sweep
 
