@@ -4,18 +4,14 @@ Flexible Topology evolves a candidate inside a binding pocket by moving ghosts a
 
 **Before production on a new installation:** Run the compiled-plugin "smoke test" on your GPU, then the ten-step numerical check on the intended protein and configuration. The CPU suite cannot certify your cluster's plugin or GPU. Keep the generated metadata, PASS.json and comparison.csv. For what was tested in this distribution, see [release verification](docs/release_checks.md).
 
-**Supported:** Orthorhombic box, NVT, ghost λ=1. The current fixed-carbon mode gives zero direct GBSA sigma derivative; both modes give zero direct LJ epsilon derivative (i.e., GBSA can not change the sigma and epsilon's under current construction). The rest of FT still acts on those attributes. There is no general crossover value of total absolute charge or guaranteed reduction in each ghost’s charge. Alpha and radius choices require system-specific evaluation(!).
+**Supported:** Orthorhombic box, NVT, ghost λ=1. The current fixed-carbon mode gives zero direct GBSA sigma derivative; both modes give zero direct LJ epsilon derivative. The rest of FT still acts on those attributes. There is no general crossover value of total absolute charge or guaranteed reduction in each ghost’s charge. Alpha and radius choices require system-specific evaluation(!).
 
 ## Quick start
 
 From a fresh extraction, inside your established FT environment with compatible OpenMM, mlforce_ft, continuity force, LibTorch and CHARMM-GUI inputs:
 
 ```bash
-
-# The following environment is expected to have packages like flexible topology, mlforce_ft and openmmcontforce
-conda activate <you_env_name_for_flextop_simulations>
-
-# In the base folder
+conda activate mlf_ft_cov  # Markov example; substitute your FT environment name
 python -m pip install --no-deps -e .
 
 ## Please refer to the below libtorch model path if you are using this on Alex Dickson's cluster (Markov).
@@ -23,16 +19,7 @@ python -m pip install --no-deps -e .
 
 ft-solv build /home/alexrd/libtorch2.4 --out build-libtorch ## markov only
 
-
 python examples/minimal.py
-
-# Run this before invoking the GPU smoke test or simulation driver directly.
-# Linux needs to find compiled libraries in two places:
-#   1. Your active Conda environment: $CONDA_PREFIX/lib and its plugins directory.
-#   2. Alex's shared Markov installation: the MLForce extensions and LibTorch 2.4.
-# Leave the /home/alexrd paths unchanged if you use the lab's shared installation.
-# On another server, replace them with the corresponding local directories.
-# The final expression preserves any library paths already set in your shell.
 
 export LD_LIBRARY_PATH="$CONDA_PREFIX/lib:$CONDA_PREFIX/lib/plugins:/home/alexrd/locallib/lib64:/home/alexrd/libtorch2.4/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
@@ -51,6 +38,48 @@ ft-solv submit examples/4onm/on.cfg
 
 The default examples use 25 ghosts. Six multi-checkpoint configs cover 5/10 ghosts and alpha off, 0.7 or 1.0. Use fresh output tags; do not overwrite an interrupted run. 
 All existing production/reporting CSV conventions are preserved. OFF keeps LEVI active. NoCompress is a separate control.
+
+## `ft-solv` command reference
+
+Run `ft-solv --help` to list the commands, or use `ft-solv submit --help` (likewise for `build`, `plan`, or `run`) for help with one command.
+
+| Command | Arguments and options | What it does |
+|---|---|---|
+| `build` | `LIBTORCH_ROOT [--out DIR]` | Compiles the optional native exporter against an existing LibTorch installation. No simulation config or GPU job is needed. The default build directory is `./build-libtorch`, relative to your current directory. |
+| `plan` | `CONFIG [--solv FILE] [--validate] [--replica N]` | Previews GBSA ON/OFF, driver and LEVI paths, validation mode, replica IDs and output directories. Writes nothing and submits nothing. Check for “Missing on this machine” even if the command exits successfully. |
+| `run` | `CONFIG [--solv FILE] [--validate] [--replica N]` | Runs the driver in the current environment, sequentially for the selected replicas. For the CUDA example on Markov, use this **inside an existing GPU allocation**. |
+| `submit` | `CONFIG [--solv FILE] [--validate] [--replica N]` | Submits one Slurm job per selected replica using the config’s `[slurm]` partition, GPU request, CPUs per GPU and walltime. A job ID confirms submission, not completion. |
+
+**Options shared by `plan`, `run`, and `submit`:**
+
+- **`CONFIG`** is the main FT config. Its `[run]` section selects the driver, LEVI checkpoint, tag, replica count and LEVI force scale. GBSA strength is `alpha` in `[gbsa_reference]`, independent of LEVI force scale. Relative driver, model, input and output paths resolve from the main config’s directory.
+- **`--solv FILE`** replaces the **entire** `[gbsa_reference]` section with the one in a separate config. The overlay must contain only that section. A relative `libtorch_executable` in the overlay resolves from the overlay’s directory. The overlay does **not** change the run tag: give a new condition a distinct tag before launching.
+- **`--validate`** selects the ten-step numerical check at `[run] validation_stage` (default stage 0). It requires GBSA enabled, defaults to replica 0, and appends `_validation` to the tag. With `plan` it only previews the check. With `run` or `submit`, the driver stops after validation; look for `gbsa_validation_stageN/PASS.json` before submitting production separately.
+- **`--replica N`** selects one **zero-based** replica. With `replicas = 5`, valid IDs are 0–4. Omit it for all configured production replicas, or combine it with `--validate` to check a replica other than 0.
+
+**Examples from the repository root** (choose the command for your task; local and Slurm launches are alternatives):
+
+```bash
+# Build the helper once on Markov using Alex's LibTorch installation.
+ft-solv build /home/alexrd/libtorch2.4 --out build-libtorch
+
+# Preview all five production replicas: 5 ghosts, GBSA alpha = 0.7.
+ft-solv plan examples/4onm/multi_n05_a070.cfg
+
+# Preview the effect of a separate GBSA block without writing or submitting.
+ft-solv plan examples/4onm/off.cfg --solv examples/4onm/solvation.cfg
+
+# Validate replica 2 on a GPU you already have allocated.
+ft-solv run examples/4onm/multi_n05_a070.cfg --validate --replica 2
+
+# Alternatively, submit validation to Slurm (replica 0 by default).
+ft-solv submit examples/4onm/multi_n05_a070.cfg --validate
+
+# After validation passes: submit all production replicas.
+ft-solv submit examples/4onm/multi_n05_a070.cfg
+```
+
+Each launched replica gets `output_base_folder/tag/runN/input/resolved.cfg`. Both `run` and `submit` refuse to overwrite an existing replica directory. To submit just one **fresh** production replica, append e.g. `--replica 4`. For an interrupted attempt with an existing directory, preserve its outputs and choose a fresh tag.
 
 ## Guide to the source
 
