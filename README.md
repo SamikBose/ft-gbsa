@@ -89,13 +89,4 @@ Each launched replica gets `output_base_folder/tag/runN/input/resolved.cfg`. Bot
 - [Offline ON/OFF trajectory decomposition](docs/offline.md); [configuration reference](docs/config_reference.md); [porting hooks](docs/porting.md)
 - [Same-system reference diff for reading](examples/4onm/driver.patch), [release changes](CHANGELOG.md)
 
-```mermaid
-flowchart TD
-  D["FT driver"] --> S["OpenMM System"]
-  S --> L["LEVI: staged scale, example group 30"]
-  S --> G["GBSA model and zero-energy registry: example group 31"]
-  L --> I["FT integrator"]
-  G -->|"Position forces and weighted attribute partials"| I
-```
-
-TorchScript here serializes analytical equations, not learned weights. The full release includes editable Word copies in docs/word. Protein inputs and LEVI checkpoints are external.
+ release includes editable Word copies in docs/word. Protein inputs and LEVI checkpoints are external.
