@@ -11,7 +11,11 @@ Flexible Topology evolves a candidate inside a binding pocket by moving ghosts a
 From a fresh extraction, inside your established FT environment with compatible OpenMM, mlforce_ft, continuity force, LibTorch and CHARMM-GUI inputs:
 
 ```bash
+
+# The following environment is expected to have packages like flexible topology, mlforce_ft and openmmcontforce
 conda activate <you_env_name_for_flextop_simulations>
+
+# In the base folder
 python -m pip install --no-deps -e .
 
 ## Please refer to the below libtorch model path if you are using this on Alex Dickson's cluster (Markov).
@@ -19,7 +23,16 @@ python -m pip install --no-deps -e .
 
 ft-solv build /home/alexrd/libtorch2.4 --out build-libtorch ## markov only
 
+
 python examples/minimal.py
+
+# Run this before invoking the GPU smoke test or simulation driver directly.
+# Linux needs to find compiled libraries in two places:
+#   1. Your active Conda environment: $CONDA_PREFIX/lib and its plugins directory.
+#   2. Alex's shared Markov installation: the MLForce extensions and LibTorch 2.4.
+# Leave the /home/alexrd paths unchanged if you use the lab's shared installation.
+# On another server, replace them with the corresponding local directories.
+# The final expression preserves any library paths already set in your shell.
 
 export LD_LIBRARY_PATH="$CONDA_PREFIX/lib:$CONDA_PREFIX/lib/plugins:/home/alexrd/locallib/lib64:/home/alexrd/libtorch2.4/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
